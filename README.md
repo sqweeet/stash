@@ -43,7 +43,18 @@ Apps like Dropover and Yoink nail this workflow. Stash is a small, free, open-so
 
 ## Install
 
-You need **macOS 14 or later** (the Liquid Glass look kicks in on macOS 26+) and the Xcode Command Line Tools (`xcode-select --install`).
+You need **macOS 14 or later** (the Liquid Glass look kicks in on macOS 26+).
+
+### Download
+
+Grab `Stash-<version>.dmg` from [Releases](https://github.com/sqweeet/stash/releases/latest), open it and drag Stash into Applications.
+
+Stash isn't notarized yet (that takes a paid Apple Developer account), so on first launch macOS says it can't verify the developer.
+Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** — once.
+
+### Build from source
+
+You need the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/sqweeet/stash.git
@@ -83,7 +94,7 @@ The UI is SwiftUI with `glassEffect` on macOS 26 (an `NSVisualEffectView` before
 Files that live in temporary folders, such as screenshot thumbnails, are cloned into `~/Library/Caches/Stash` (instant on APFS) so they can't vanish while they sit on a shelf.
 
 **The icon** is a real Icon Composer document, `Resources/AppIcon.icon`: two SVG layers in two glass groups, with a white background in light mode and black in dark.
-`scripts/MakeIcon.swift` generates it. If [Icon Composer](https://developer.apple.com/icon-composer/) is installed, its `ictool` renders the actual Liquid Glass images for the `.icns` and the preview below; with full Xcode, `build.sh` also compiles the `.icon` with `actool`.
+`scripts/MakeIcon.swift` generates it. If [Icon Composer](https://developer.apple.com/icon-composer/) is installed, its `ictool` renders the actual Liquid Glass images for the preview below and the glass glyph of the static `.icns`, which sits on a clean black tile (a frozen rim light just looks like a border); with full Xcode, `build.sh` also compiles the `.icon` with `actool`.
 
 <p align="center">
   <img src="docs/appearances.png" alt="The app icon in Default, Dark, Clear and Tinted appearances" width="640">
@@ -107,6 +118,8 @@ Sources/Stash/
   HotKeyCenter.swift        global hotkey (Carbon, no permissions)
 scripts/
   build.sh                  build, bundle, sign, optionally install
+  make_dmg.sh               release DMG with a styled install window
+  MakeDMGBackground.swift   that window's background
   MakeIcon.swift            icon pipeline (.icon, .icns, previews)
 Resources/
   Info.plist  AppIcon.icon  AppIcon.icns
@@ -118,6 +131,7 @@ Handy while hacking:
 build/Stash.app/Contents/MacOS/Stash --demo file1 file2 file3     # every shelf state side by side
 log stream --predicate 'subsystem == "app.stash.shelf"'          # watch drags and shakes
 ./scripts/build.sh --icons                                       # regenerate the icon
+./scripts/make_dmg.sh                                            # build/Stash-<version>.dmg
 ```
 
 ## Roadmap

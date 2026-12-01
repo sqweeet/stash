@@ -307,11 +307,96 @@ func realRender(_ rendition: String, px: Int = 1024) -> CGImage? {
 /// The static .icns can show only one appearance — dark, matching a dark-mode desktop.
 let dockAppearance: Appearance = .dark
 
+/// Pixels of an icon-sized image, un-premultiplied RGBA in 0...1, plus a way back to a CGImage.
+struct Pixels {
+    let n: Int
+    let space: CGColorSpace
+    var rgba: [Double]
+
+    init(_ image: CGImage) {
+        n = image.width
+        space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 16, bytesPerRow: n * 8, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+        let p = ctx.data!.bindMemory(to: UInt16.self, capacity: n * n * 4)
+        rgba = [Double](repeating: 0, count: n * n * 4)
+        for i in 0..<(n * n) {
+            let a = Double(p[i * 4 + 3]) / 65535
+            rgba[i * 4 + 3] = a
+            for c in 0..<3 { rgba[i * 4 + c] = a > 0 ? Double(p[i * 4 + c]) / 65535 / a : 0 }
+        }
+    }
+
+    /// Row-major from the top, like the bitmap memory.
+    func alpha(_ x: Int, _ y: Int) -> Double { rgba[(y * n + x) * 4 + 3] }
+    func value(_ x: Int, _ y: Int, _ c: Int) -> Double { rgba[(y * n + x) * 4 + c] }
+
+    func image() -> CGImage {
+        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 16, bytesPerRow: n * 8, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)!
+        let p = ctx.data!.bindMemory(to: UInt16.self, capacity: n * n * 4)
+        for i in 0..<(n * n) {
+            let a = rgba[i * 4 + 3]
+            p[i * 4 + 3] = UInt16((a * 65535).rounded())
+            for c in 0..<3 { p[i * 4 + c] = UInt16((min(1, max(0, rgba[i * 4 + c])) * a * 65535).rounded()) }
+        }
+        return ctx.makeImage()!
+    }
+}
+
+/// The render's glass tile carries rim lighting (a bright line top and bottom, a dark one on the sides).
+/// Live, the system animates it; frozen into a static icon it reads as a grey border. So the tile is
+/// repainted as a clean black gradient, keeping the shape's alpha, and only the glyph area is taken from
+/// the render: each pixel there moves by (new tile − old tile) in proportion to how much of it is tile,
+/// which keeps the glass glyph and its soft shadow exactly as rendered.
+func retile(_ px: inout Pixels, top: Double = 0.105, bottom: Double = 0.012) {
+    let n = px.n, k = Double(n) / Double(canvas)
+    let lo = Int(230 * k), hi = Int(830 * k)         // the mark and its dot sit inside this square
+    let fade = 40 * k                                 // glyph area blends into the new tile over this distance
+
+    // Old tile colour per row, measured beside the glyph and clear of the rim.
+    var old = [Double?](repeating: nil, count: n)
+    for y in lo..<hi {
+        var sum = 0.0, count = 0.0
+        for x in Array(Int(70 * k)..<Int(200 * k)) + Array(Int(860 * k)..<Int(954 * k)) where px.alpha(x, y) > 0.99 {
+            sum += (px.value(x, y, 0) + px.value(x, y, 1) + px.value(x, y, 2)) / 3; count += 1
+        }
+        if count > 0 { old[y] = sum / count }
+    }
+
+    for y in 0..<n {
+        let t = Double(y) / Double(n - 1)
+        let tile = top + (bottom - top) * t * t * (3 - 2 * t)
+        let was = old[min(max(y, lo), hi - 1)] ?? tile
+        let dy = Double(max(lo - y, y - hi, 0))
+        for x in 0..<n where px.alpha(x, y) > 0 {
+            let i = (y * n + x) * 4
+            let dx = Double(max(lo - x, x - hi, 0))
+            let keep = max(0, 1 - (dx * dx + dy * dy).squareRoot() / fade)
+            guard keep > 0 else { for c in 0..<3 { px.rgba[i + c] = tile }; continue }
+            let lum = (px.rgba[i] + px.rgba[i + 1] + px.rgba[i + 2]) / 3
+            let glyphShare = min(1, max(0, (lum - was) / (0.8 - was)))
+            for c in 0..<3 {
+                let fromRender = px.rgba[i + c] + (tile - was) * (1 - glyphShare)
+                px.rgba[i + c] = tile + (fromRender - tile) * keep
+            }
+        }
+    }
+}
+
+func dockIcon(_ render: CGImage) -> CGImage {
+    var px = Pixels(render)
+    retile(&px)
+    return px.image()
+}
+
 let renditions: [(Appearance, String)] = [(.default, "Default"), (.dark, "Dark"), (.clearLight, "ClearLight"),
                                           (.clearDark, "ClearDark"), (.tintedLight, "TintedLight"), (.tintedDark, "TintedDark")]
 let real: [Appearance: CGImage] = Dictionary(uniqueKeysWithValues: renditions.compactMap { a, name in
     realRender(name).map { (a, $0) }
 })
+let dockImage = real[dockAppearance].map(dockIcon)
 
 func bitmap(_ w: Int, _ h: Int, draw: (CGContext) -> Void) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
@@ -336,8 +421,8 @@ func writeIconset() throws {
             let k = CGFloat(px) / canvas
             ctx.scaleBy(x: k, y: k)
             let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-            if let image = real[dockAppearance] {
-                // System render already carries the shape mask and glass edges; add the Dock shadow.
+            if let image = dockImage {
+                // Liquid Glass render on a clean black tile (see retile); add the Dock shadow.
                 ctx.interpolationQuality = .high
                 ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 30, color: color(0, 0.35))
                 ctx.draw(image, in: body)

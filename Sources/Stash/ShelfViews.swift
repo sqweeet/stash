@@ -93,8 +93,8 @@ struct TargetRing: View {
 
     var body: some View {
         shape
-            .fill(Color.accentColor.opacity(active ? 0.12 : 0))
-            .overlay(shape.strokeBorder(Color.accentColor.opacity(active ? 0.95 : 0), lineWidth: 2.5))
+            .fill(Color.primary.opacity(active ? 0.08 : 0))
+            .overlay(shape.strokeBorder(Color.primary.opacity(active ? 0.7 : 0), lineWidth: 2.5))
             .allowsHitTesting(false)
     }
 }
@@ -343,7 +343,7 @@ struct EmptyDropZone: View {
     @State private var phase: CGFloat = 0
 
     var body: some View {
-        let tint = shelf.isTargeted ? Color.accentColor : Color.primary.opacity(0.28)
+        let tint = shelf.isTargeted ? Color.primary.opacity(0.8) : Color.primary.opacity(0.28)
         ZStack {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [6, 5], dashPhase: phase))
@@ -352,7 +352,7 @@ struct EmptyDropZone: View {
             } else {
                 Image(systemName: shelf.isTargeted ? "arrow.down.circle.fill" : "arrow.down.to.line")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(shelf.isTargeted ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(shelf.isTargeted ? Color.primary : Color.secondary)
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.bounce, value: shelf.bounce)
             }
